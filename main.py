@@ -19,19 +19,25 @@ def main():
         raise RuntimeError("Gemini API Key is not fount")
     client = genai.Client(api_key=api_key)
 
-    function_call_results = []
+
+    messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
     for _ in range(20):
-        messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
+        function_call_results = []
         response = client.models.generate_content(
             model="gemini-2.5-flash", 
             contents=messages,
             config=types.GenerateContentConfig(system_instruction=system_prompt, temperature=0, tools=[available_functions]))
 
+        if response.candidates:
+            for candidate in response.candidates:
+                messages.append(candidate.content)
+
+        messages.append(types.Content(role="user", parts=function_call_results))
+
         if response.usage_metadata is None:
             raise RuntimeError("There was an error making the API call")
         if args.verbose:
             print(f"User prompt: {args.user_prompt}\nPrompt tokens: {response.usage_metadata.prompt_token_count}\nResponse tokens: {response.usage_metadata.candidates_token_count}")
-        print(response.text)
         if not response.function_calls == None:
                 for call in response.function_calls:
                     print(f"Calling function: {call.name}({call.args})")
@@ -43,9 +49,15 @@ def main():
                     if call_function_result.parts[0].function_response.response is None:
                         raise ValueError("There is no response from the function call")
                     function_call_results.append(call_function_result.parts[0])
+                    messages.append(types.Content(role="user", parts=function_call_results))
                     if args.verbose:
                         print(f"-> {call_function_result.parts[0].function_response.response}")
+        else:
+            print(response.text)
+            return
 
+    print("There was an issue getting a response for the AI")
+    exit(1)
 
 
 
